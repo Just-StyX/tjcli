@@ -2,21 +2,23 @@
 
 A lightning-fast command-line interface tool written in Rust to instantly scaffold a modern, fully configured **Spring Boot 4.1.1 + Thymeleaf + Tailwind CSS v4 + Vite + TypeScript** application. 
 
-It handles all the configuration boilerplate—including setting up Java 25 properties, linking Vite's hot-reload server directly to your Thymeleaf templates, integrating Tailwind v4 dynamically, setting up a standard `.gitignore`, creating a production-ready GitHub Actions CI/CD workflow, configuring Cloud Native Buildpacks for containerization, whitelisting asset delivery paths via a built-in Spring Security layout, and mapping multi-container production topologies using Docker Compose with an integrated PostgreSQL backend database.
+It handles all the configuration boilerplate—including setting up Java 25 properties, linking Vite's hot-reload server directly to your Thymeleaf templates, integrating Tailwind v4 dynamically, provisioning optional **HTMX + Layout Dialect** support, generating tailored **AI coding agent rules**, setting up a standard `.gitignore`, creating a production-ready GitHub Actions CI/CD workflow, configuring Cloud Native Buildpacks for containerization, whitelisting asset delivery paths via a built-in Spring Security layout, and mapping multi-container production topologies using Docker Compose with selectable database backends (`postgres`, `h2`, or `none`).
 
 ---
 
 ## ✨ Features
 
-- **Java 25 Ready:** Configures your `build.gradle.kts` toolchain properties out of the box.
+- **Java 25 & Gradle Wrapper Ready:** Configures your `build.gradle.kts` toolchain properties out of the box and generates executable `gradlew` / `gradlew.bat` wrapper scripts.
 - **Tailwind CSS v4 & Vite:** Completely skips legacy `tailwind.config.js` setups, opting for Tailwind v4's high-performance native Vite bundling (`@tailwindcss/vite`).
-- **TypeScript First Asset Delivery:** Configures your client-side compilation layers with a native `tsconfig.json` template setup right from the directory root folder.
+- **TypeScript First Asset Delivery:** Configures your client-side compilation layers (`src/main/resources/static/js/main.ts`) with a native `tsconfig.json` setup and bundles both CSS and TypeScript assets into `/static/dist`.
 - **Instant Browser Live-Reload:** Bundles `vite-plugin-live-reload` so edits to your Thymeleaf `.html` pages dynamically refresh your browser window instantly.
+- **⚡ Optional HTMX & Layout Dialect (`--with-htmx`):** Adds `htmx.org`, `htmx-spring-boot`, and `thymeleaf-layout-dialect` with a pre-wired master `layout.html` for hypermedia-driven UIs.
+- **🤖 AI Agent Rule Generation (`--ai-agent`):** Scaffolds stack-aware architectural instructions for **Claude Code** (`CLAUDE.md` / `AGENTS.md`), **Cursor** (`.cursor/rules/spring-thymeleaf.mdc`), **GitHub Copilot** (`.github/copilot-instructions.md`), **Windsurf** (`.windsurfrules`), or `all` simultaneously.
 - **Unified Build Pipeline:** Automatically links your Gradle resource building phases to explicit Node tasks using strict casting configurations, running production frontend minification scripts gracefully.
-- **Automated Bootstrapping:** Runs `npm install` automatically right after file generation using an optimized `--no-audit` pipeline cache to bypass dev-dependency false-positives instantly.
+- **Automated Bootstrapping & Git Init:** Runs `npm install` automatically right after file generation using an optimized `--no-audit` pipeline cache with real-time progress indicators, and optionally initializes a clean Git repository (`--git-init`).
 - **🔐 Built-in Security Architecture:** Provisions an out-of-the-box Spring Security filtering web-configuration layer. It locks down sensitive domain paths while ensuring public static delivery routes (`/dist/**`, `/css/**`) remain completely readable by your template loaders.
 - **🛡️ Unattended Code Quality Guards:** Instruments a JavaScript-driven modern flat ESLint module configuration (`eslint.config.js`) explicitly wired to track and audit TypeScript syntax before software compilation cycles execute.
-- **🐘 Automated Multi-Container Topologies:** Generates a production-ready `compose.yaml` file mapping out an isolated backend PostgreSQL database instance bound alongside your Spring service with automated container healthcheck loops.
+- **🐘 Flexible Database & Container Topologies (`--db`):** Supports `postgres` (generating a production-ready `compose.yaml` with automated container healthcheck loops), `h2` (in-memory database with H2 Console enabled for instant local prototyping), or `none` (stateless web apps).
 - **Automated CI/CD:** Generates a pre-configured GitHub Actions workflow file (`ci.yml`) that triggers strict linting validation checks, executes unit test scopes, and compiles your application automatically.
 - **🐳 Built-in OCI Image Support:** Native hooks into Spring Boot's Cloud Native Buildpack system (`./gradlew bootBuildImage`) with customizable names and image registries via CLI flags.
 
@@ -41,7 +43,7 @@ The generated application balances a dual-engine architecture designed for insta
   │ (Port 8080 Engine│     [Intercepts Custom <vite:vite> tags via ViteDialect]
   └──────────────────┘
            │
-           ▼ (Auto-connects via Localhost Overrides)
+           ▼ (Auto-connects via Localhost Overrides when --db postgres)
   ┌──────────────────┐
   │ PostgreSQL DB Container
   │ (Port 5432 Data) │
@@ -50,7 +52,7 @@ The generated application balances a dual-engine architecture designed for insta
   [ Production Compilation Pipeline ]
   ┌──────────────┐     ┌─────────────────────┐     ┌──────────────────────┐
   │ ./gradlew    │ ──► │ Gradle Node Plugin  │ ──► │ Vite Production Build│
-  │ build/Image  │     │ Environment Setup   │     │ (Tailwind CSS v4)    │
+  │ build/Image  │     │ Environment Setup   │     │ (Tailwind v4 + TS)   │
   └──────────────┘     └─────────────────────┘     └──────────────────────┘
                                                               │
    ┌──────────────────────────────────────────────────────────┘
@@ -67,7 +69,7 @@ Before running the generated project, ensure you have the following installed on
 - [Rust](https://rust-lang.org) (to compile/run `tjcli`)
 - [Java 25](https://adoptium.net)
 - [Node.js (v20 or higher)](https://nodejs.org)
-- [Docker Engine / Docker Desktop](https://docker.com) (required for database container management and OCI container image creation)
+- [Docker Engine / Docker Desktop](https://docker.com) (required when using `--db postgres` or OCI container image creation)
 
 ---
 
@@ -90,7 +92,11 @@ Run the tool and specify your project options via flags:
   --java-version "25" \
   --node-version "26.1.0" \
   --app-name "thymeleaf-demo-app" \
+  --db postgres \
   --with-security true \
+  --with-htmx true \
+  --ai-agent all \
+  --git-init \
   --port 8080 \
   --build-image false
 ```
@@ -105,16 +111,25 @@ All options fall back to sensible defaults if omitted:
 | `-j` | `--java-version` | `25` | Target Java language SDK toolchain specification version |
 | `-o` | `--node-version` | `26.1.0` | Node runtime version passed to Gradle's Node runner plugin |
 | `-n` | `--app-name` | `thymeleaf-demo-app` | Internal `spring.application.name` property value in `application.yml` |
-| `-p` | `--port` | `8080` | Local port binding definition assigned inside your application.yml file |
+| `-p` | `--port` | `8080` | Local port binding definition assigned inside your `application.yml` file |
+| `-d` | `--db` | `postgres` | Database configuration: `postgres`, `h2` (in-memory + console), or `none` |
 | `-s` | `--with-security` | `true` | Injects a preconfigured, whitelist-optimized Spring Security filtering layer |
+| | `--with-htmx` | `false` | Bundles `htmx.org`, `htmx-spring-boot`, and `thymeleaf-layout-dialect` |
+| | `--ai-agent` | `none` | Generates AI assistant rules: `none`, `claude`, `cursor`, `copilot`, `windsurf`, or `all` |
+| | `--git-init` | `false` | Initializes a Git repository with an initial commit-ready workspace |
 | `-b` | `--build-image` | `true` | Automatically invoke `./gradlew bootBuildImage` right after scaffolding |
 | | `--image-name` | *None* | Overrides the default image name (falls back to lowercased `artifact-id`) |
 | | `--registry` | *None* | Target container registry namespace (e.g. `ghcr.io/username` or `docker.io/library`) |
+
+---
+
 ## 💻 Local Development Workflow
 
 Once your project is scaffolded, navigate into the directory and spin up your stack components.
 
 ### Step 1: Initialize Supporting Infrastructure (Terminal 1)
+*(Skip this step if you scaffolded with `--db h2` or `--db none`)*
+
 Boot up your decoupled PostgreSQL storage volume stack container in detached background execution mode:
 ```bash
 docker compose up postgres-db -d
@@ -131,11 +146,12 @@ Run the backend web container. To map into development mode asset endpoints and 
 ```bash
 ./gradlew bootRun --args='--spring.profiles.active=dev'
 ```
-Open your browser to **`http://localhost:8080`**. You will be greeted by the secure Spring Login layout screen. Enter the default scaffolding credentials:
+
+Open your browser to **`http://localhost:8080`**. If `--with-security` is enabled, you will be greeted by the secure Spring Login layout screen. Enter the default scaffolding credentials:
 - **Username:** `admin`
 - **Password:** `password`
 
-Once logged in, the custom Java `ViteDialect` engine will intercept the custom `<vite:client>` and `<vite:vite>` layout blocks to bridge your live TypeScript compilation modules cleanly. Your session identity tokens are passed down securely from the controller directly into your Thymeleaf view templates.
+Once logged in, the custom Java `ViteDialect` engine will intercept the custom `<vite:client>` and `<vite:vite>` layout blocks to bridge your live TypeScript and CSS compilation modules cleanly. Your session identity tokens are passed down securely from the controller directly into your Thymeleaf view templates.
 
 ---
 
@@ -146,7 +162,7 @@ When you are ready to package your application for production deployment, run st
 ```bash
 ./gradlew build
 ```
-**What happens behind the scenes:** Gradle casts tasks into the explicit `com.github.node-gradle.node` runtime graph. This invokes `npmInstall` safely, triggers your ESLint verification checks, processes the minified Vite compilation, bundles output styles to `src/main/resources/static/dist`, and outputs a self-contained package archive file to `build/libs/thymeleafDemo.jar`.
+**What happens behind the scenes:** Gradle casts tasks into the explicit `com.github.node-gradle.node` runtime graph. This invokes `npmInstall` safely, triggers your ESLint verification checks, processes the minified Vite compilation, bundles output CSS and TypeScript assets to `src/main/resources/static/dist`, and outputs a self-contained package archive file to `build/libs/thymeleafDemo.jar`.
 
 ### Full Ecosystem Containerization Orchestration
 To simulate your full cloud architecture locally, compile your application container via Cloud Native Buildpacks first:
@@ -230,11 +246,15 @@ Your CLI tool creates a beautifully clean, unified workspace structure that grou
 ```text
 my-app/
 ├── .github/workflows/ci.yml   <-- Automated Linting, Java 25 & Node pipeline
+├── .cursor/rules/             <-- Cursor rules (when --ai-agent cursor or all)
+├── CLAUDE.md / AGENTS.md      <-- Agent instructions (when --ai-agent claude or all)
+├── .windsurfrules             <-- Windsurf rules (when --ai-agent windsurf or all)
 ├── build.gradle.kts           <-- Chained Node-Gradle task graph configuration
 ├── settings.gradle.kts
-├── compose.yaml               <-- Production multi-container PostgreSQL architecture
-├── package.json               <-- Vite + Tailwind CSS v4 + Overrides security maps
-├── vite.config.js             <-- Handles HTML live-reloads and CORS port origins
+├── gradlew / gradlew.bat      <-- Portable Gradle wrapper scripts
+├── compose.yaml               <-- Production multi-container PostgreSQL architecture (--db postgres)
+├── package.json               <-- Vite + Tailwind CSS v4 + HTMX + Overrides security maps
+├── vite.config.js             <-- Handles HTML live-reloads, TS/CSS entrypoints & CORS
 ├── eslint.config.js           <-- Modern Flat JS config auditing TypeScript rules
 ├── tsconfig.json              <-- TypeScript target compilation options file
 ├── .gitignore                 <-- Clears target/, dist/, .vite/, and node_modules/
@@ -253,7 +273,9 @@ my-app/
     │       ├── static/
     │       │   ├── css/input.css             <-- Tailwind v4 standard entrypoint
     │       │   └── js/main.ts                <-- TypeScript core client entry file
-    │       └── templates/index.html          <-- Secured template dashboard layout
+    │       └── templates/
+    │           ├── layout.html               <-- Master layout (when --with-htmx is enabled)
+    │           └── index.html                <-- Secured template dashboard layout
     └── test/
         └── java/jsl/group/thymeleafdemo/
             └── ThymeleafDemoApplicationTests.java <-- Automated application health checker

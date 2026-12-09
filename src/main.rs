@@ -1,20 +1,17 @@
 use clap::Parser;
-use dialoguer::{Confirm, Input,};
+use dialoguer::{Confirm, Input, Select};
 use std::error::Error;
 
-// Import your existing configurations from your lib module
-use tjcli::{run, TclConfig,};
+use tjcli::{run, AiAgent, DatabaseChoice, TclConfig};
 
 fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
-    // 1. Sniff the host terminal arguments array list
     let args: Vec<String> = std::env::args().collect();
 
     let final_config = if args.len() == 1 {
-        // 2. Zero flags detected -> Initiate Interactive Setup Mode 🛠️
         println!("\x1b[36m\x1b[1m⚙️  Entering Interactive Project Scaffolder Mode...\x1b[0m\n");
 
         let artifact_id: String = Input::new()
-            .with_prompt("📁 Enter your Project Folder/Artifact ID")
+            .with_prompt("📁 Enter your Project Folder / Artifact ID")
             .with_initial_text("thymeleafDemo")
             .interact_text()?;
 
@@ -43,8 +40,47 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             .with_initial_text("8080")
             .interact_text()?;
 
+        let db_options = [
+            DatabaseChoice::Postgres,
+            DatabaseChoice::H2,
+            DatabaseChoice::None,
+        ];
+        let db_labels: Vec<&str> = db_options.iter().map(|d| d.label()).collect();
+        let db_idx = Select::new()
+            .with_prompt("🗄️  Select Database Backend")
+            .items(&db_labels)
+            .default(0)
+            .interact()?;
+        let db = db_options[db_idx];
+
         let with_security = Confirm::new()
-            .with_prompt("🔒 Would you like to include Spring Security Whitelisting?")
+            .with_prompt("🔒 Include Spring Security Whitelisting?")
+            .default(true)
+            .interact()?;
+
+        let with_htmx = Confirm::new()
+            .with_prompt("⚡ Include HTMX + Thymeleaf Layout Dialect (with CSRF headers)?")
+            .default(false)
+            .interact()?;
+
+        let agent_options = [
+            AiAgent::None,
+            AiAgent::Claude,
+            AiAgent::Cursor,
+            AiAgent::Copilot,
+            AiAgent::Windsurf,
+            AiAgent::All,
+        ];
+        let agent_labels: Vec<&str> = agent_options.iter().map(|a| a.label()).collect();
+        let agent_idx = Select::new()
+            .with_prompt("🤖 Select AI Coding Agent Configuration")
+            .items(&agent_labels)
+            .default(0)
+            .interact()?;
+        let ai_agent = agent_options[agent_idx];
+
+        let git_init = Confirm::new()
+            .with_prompt("🌿 Initialize Git repository on branch 'main'?")
             .default(true)
             .interact()?;
 
@@ -53,7 +89,32 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             .default(false)
             .interact()?;
 
-        // Construct the exact TclConfig parsing wrapper structure programmatically
+        let (image_name, registry) = if build_image {
+            let custom_img: String = Input::new()
+                .with_prompt("🏷️  Custom OCI Image Name (leave blank for default)")
+                .allow_empty(true)
+                .interact_text()?;
+            let custom_reg: String = Input::new()
+                .with_prompt("🌐 Container Registry Prefix (e.g. ghcr.io/user, leave blank for local)")
+                .allow_empty(true)
+                .interact_text()?;
+
+            (
+                if custom_img.trim().is_empty() {
+                    None
+                } else {
+                    Some(custom_img)
+                },
+                if custom_reg.trim().is_empty() {
+                    None
+                } else {
+                    Some(custom_reg)
+                },
+            )
+        } else {
+            (None, None)
+        };
+
         TclConfig {
             artifact_id,
             group_id,
@@ -62,16 +123,19 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             node_version,
             port,
             with_security,
+            db,
+            with_htmx,
+            ai_agent,
+            git_init,
             build_image,
-            image_name: None,
-            registry: None,
+            image_name,
+            registry,
+            skip_npm: false,
         }
     } else {
-        // 3. Flags present -> Safe parsing via native Clap specifications
         TclConfig::parse()
     };
 
-    // 4. Pass the validated execution matrix into your core application function
     run(final_config)?;
     Ok(())
 }
