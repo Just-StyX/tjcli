@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - 'v*' # Triggers whenever you push a version tag like v0.1.0
+      - 'v*' # Triggers whenever you push a version tag like v0.2.0
 
 permissions:
   contents: write
@@ -12,38 +12,45 @@ jobs:
   create-release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v6
       - name: Create Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   upload-assets:
     needs: create-release
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
+            rust_targets: x86_64-unknown-linux-gnu
             os: ubuntu-latest
-          - target: x86_64-apple-darwin
-            os: macos-latest
-          - target: aarch64-apple-darwin
+          - target: universal-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
             os: macos-latest
           - target: x86_64-pc-windows-msvc
+            rust_targets: x86_64-pc-windows-msvc
             os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
-          
+          targets: ${{ matrix.rust_targets }}
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
       - name: Build and Upload Binary Assets
         uses: taiki-e/upload-rust-binary-action@v1
         with:
-          bin: tjcli  # Make sure this matches your Cargo.toml package name
+          bin: tjcli # Make sure this matches your Cargo.toml package name
           target: ${{ matrix.target }}
           token: ${{ secrets.GITHUB_TOKEN }}
           zip: all
