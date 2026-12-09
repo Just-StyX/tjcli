@@ -10,6 +10,8 @@ use indicatif::{ProgressBar, ProgressStyle};
 pub type GenericError = Box<dyn Error + Send + Sync>;
 pub type TclResult<T> = Result<T, GenericError>;
 
+const DEFAULT_GRADLE_VERSION: &str = "9.9.3";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum AiAgent {
     None,
@@ -124,6 +126,41 @@ fn create_spinner(msg: &str) -> ProgressBar {
     pb
 }
 
+fn detect_gradle_version() -> String {
+    let output = match Command::new("gradle").arg("--version").output() {
+        Ok(out) if out.status.success() => out,
+        _ => return DEFAULT_GRADLE_VERSION.to_string(),
+    };
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for line in stdout.lines() {
+        if let Some(rest) = line.trim().strip_prefix("Gradle ") {
+            let version = rest.trim();
+            if !version.is_empty()
+                && version
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+            {
+                return version.to_string();
+            }
+        }
+    }
+
+    DEFAULT_GRADLE_VERSION.to_string()
+}
+
+fn get_gradle_wrapper_properties(gradle_version: &str) -> String {
+    format!(
+        "distributionBase=GRADLE_USER_HOME\n\
+         distributionPath=wrapper/dists\n\
+         distributionUrl=https\\://services.gradle.org/distributions/gradle-{gradle_version}-bin.zip\n\
+         networkTimeout=10000\n\
+         validateDistributionUrl=true\n\
+         zipStoreBase=GRADLE_USER_HOME\n\
+         zipStorePath=wrapper/dists\n"
+    )
+}
+
 pub fn run(args: TclConfig) -> TclResult<()> {
     print_banner(&args.app_name);
 
@@ -140,6 +177,9 @@ pub fn run(args: TclConfig) -> TclResult<()> {
         "Scaffolding Spring Boot app '{}' inside '{}'...",
         args.app_name, args.artifact_id
     ));
+
+    // Detect locally installed Gradle version once (falls back to "9.9.3" if missing/permission denied)
+    let gradle_version = detect_gradle_version();
 
     // 1. Convert Group ID & Artifact ID package structure to safe paths
     let package_clean = format!("{}/{}", args.group_id.replace('.', "/"), package_segment);
@@ -190,7 +230,7 @@ pub fn run(args: TclConfig) -> TclResult<()> {
     )?;
     write(
         gradle_wrapper_path.join("gradle-wrapper.properties"),
-        get_gradle_wrapper_properties(),
+        get_gradle_wrapper_properties(&gradle_version),
     )?;
     write(root.join("gradlew"), get_gradlew_sh())?;
     write(root.join("gradlew.bat"), get_gradlew_bat())?;
@@ -284,13 +324,18 @@ pub fn run(args: TclConfig) -> TclResult<()> {
         "Scaffolded project files for '{}' (DB: {:?}, Security: {}, HTMX: {}, AI: {:?})",
         args.app_name, args.db, args.with_security, args.with_htmx, args.ai_agent
     ));
+
     // 8. Attempt Gradle Wrapper JAR hydration if global 'gradle' exists
-    if !root.join("gradle/wrapper/gradle-wrapper.jar").exists() {
-        let gradle_pb = create_spinner("Checking Gradle wrapper runtime...");
+    let wrapper_jar_path = root.join("gradle/wrapper/gradle-wrapper.jar");
+    if !wrapper_jar_path.exists() {
+        let gradle_pb = create_spinner(&format!(
+            "Checking Gradle {} wrapper runtime...",
+            gradle_version
+        ));
         let wrapper_status = Command::new("gradle")
             .arg("wrapper")
             .arg("--gradle-version")
-            .arg("8.14")
+            .arg(&gradle_version)
             .current_dir(root)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -298,12 +343,16 @@ pub fn run(args: TclConfig) -> TclResult<()> {
 
         match wrapper_status {
             Ok(s) if s.success() => {
-                gradle_pb.finish_with_message("Hydrated Gradle 8.14 wrapper binaries.");
+                gradle_pb.finish_with_message(format!(
+                    "Hydrated Gradle {} wrapper binaries.",
+                    gradle_version
+                ));
             }
             _ => {
-                gradle_pb.finish_with_message(
-                    "Generated Gradle wrapper scripts (install Gradle or open in IDE to fetch wrapper JAR).",
-                );
+                gradle_pb.finish_with_message(format!(
+                    "Generated Gradle {} wrapper scripts (install Gradle or open in IDE to fetch wrapper JAR).",
+                    gradle_version
+                ));
             }
         }
     }
@@ -332,81 +381,66 @@ pub fn run(args: TclConfig) -> TclResult<()> {
         }
     }
 
-    // 10. Conditional OCI Docker Image Generation
+    // 10. Conditional OCI Docker Image Generation (guarded by gradle-wrapper.jar presence)
     if args.build_image {
         let img_pb = create_spinner(
             "Building OCI container image via './gradlew bootBuildImage' (this may take a few minutes)...",
         );
-        let gradle_executable = if cfg!(target_os = "windows") {
-            "gradlew.bat"
+
+        if !wrapper_jar_path.exists() {
+            img_pb.finish_with_message(
+                "⚠️ Skipped './gradlew bootBuildImage' (gradle-wrapper.jar not found; install Gradle or run 'gradle wrapper' first).",
+            );
         } else {
-            "./gradlew"
-        };
+            let gradle_executable = if cfg!(target_os = "windows") {
+                "gradlew.bat"
+            } else {
+                "./gradlew"
+            };
 
-        let boot_build_status = Command::new(gradle_executable)
-            .arg("bootBuildImage")
-            .current_dir(root)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-
-        match boot_build_status {
-            Ok(status) if status.success() => {
-                img_pb.finish_with_message("Built OCI container image inside Docker engine.");
-            }
-            _ => {
-                img_pb.finish_with_message(
-                    "❌ Failed 'bootBuildImage'. Verify Docker daemon is running and gradle-wrapper.jar is present.",
-                );
-            }
-        }
-    }
-
-    // 11. Conditional Git Repository Initialization
-    if args.git_init {
-        let git_pb = create_spinner("Initializing Git repository on branch 'main'...");
-        let init_ok = Command::new("git")
-            .args(["init", "-b", "main"])
-            .current_dir(root)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-
-        if init_ok {
-            let _ = Command::new("git")
-                .args(["add", "."])
+            let boot_build_status = Command::new(gradle_executable)
+                .arg("bootBuildImage")
                 .current_dir(root)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
 
-            let commit_ok = Command::new("git")
-                .args(["commit", "-m", "chore: initial scaffold via tjcli"])
-                .current_dir(root)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false);
-
-            if commit_ok {
-                git_pb.finish_with_message("Initialized Git repository with initial commit.");
-            } else {
-                git_pb.finish_with_message(
-                    "Initialized Git repository (configure git user.name/email to commit).",
-                );
+                        match boot_build_status {
+                Ok(status) if status.success() => {
+                    img_pb.finish_with_message("Built OCI container image inside Docker engine.");
+                }
+                _ => {
+                    img_pb.finish_with_message(
+                        "Skipped/failed OCI container build (ensure Docker daemon is running and execute './gradlew bootBuildImage').",
+                    );
+                }
             }
-        } else {
-            git_pb.finish_with_message("⚠️ Failed to initialize Git repository.");
         }
     }
 
-    println!("\n✨ App Generation Process Completed Successfully!");
+    // 11. Optional Git Repository Initialization
+    if args.git_init {
+        let git_pb = create_spinner("Initializing Git repository...");
+        let git_status = Command::new("git")
+            .arg("init")
+            .current_dir(root)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+
+        match git_status {
+            Ok(status) if status.success() => {
+                git_pb.finish_with_message("Initialized clean Git repository.");
+            }
+            _ => {
+                git_pb.finish_with_message("Skipped/failed 'git init' (ensure Git is installed).");
+            }
+        }
+    }
+
     println!(
-        "👉 Next steps: 'cd {}' -> 'npm run dev' & './gradlew bootRun --args=\"--spring.profiles.active=dev\"'",
-        args.artifact_id
+        "\nProject '{}' is ready inside './{}' (Gradle {}).\n",
+        args.app_name, args.artifact_id, gradle_version
     );
 
     Ok(())
@@ -1397,18 +1431,6 @@ export default tseslint.config(
 "#
 }
 
-fn get_gradle_wrapper_properties() -> &'static str {
-    concat!(
-        "distributionBase=GRADLE_USER_HOME\n",
-        "distributionPath=wrapper/dists\n",
-        "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14-bin.zip\n",
-        "networkTimeout=10000\n",
-        "validateDistributionUrl=true\n",
-        "zipStoreBase=GRADLE_USER_HOME\n",
-        "zipStorePath=wrapper/dists\n"
-    )
-}
-
 fn get_gradlew_sh() -> &'static str {
     concat!(
         "#!/bin/sh\n",
@@ -1489,5 +1511,29 @@ pub fn print_banner(app_name: &str) {
     println!(
         "  🚀 Preparing deployment matrix for target: {bold}'{app_name}'{reset}\n"
     );
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_gradle_wrapper_properties_formats_version_url() {
+        let props = get_gradle_wrapper_properties("9.9.3");
+        assert!(props.contains(
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.3-bin.zip"
+        ));
+        assert!(props.contains("validateDistributionUrl=true"));
+    }
+
+    #[test]
+    fn test_detect_gradle_version_returns_valid_version_string() {
+        let detected = detect_gradle_version();
+        assert!(!detected.is_empty());
+        assert!(detected
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'));
+    }
 }
 

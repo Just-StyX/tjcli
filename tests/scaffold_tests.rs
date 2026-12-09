@@ -172,7 +172,27 @@ mod tests {
         let invalid_port_type = vec!["tjcli", "--port", "NOT_A_VALID_PORT_NUMBER"];
         assert!(TclConfig::try_parse_from(invalid_port_type).is_err());
     }
+
+    #[test]
+    fn test_gradle_wrapper_generation() -> TclResult<()> {
+        let tmp_workspace = tempdir()?;
+        let project_root = tmp_workspace.path().join("gradleWrapperApp");
+        let cfg = create_mock_config(project_root.to_str().unwrap(), true);
+        run(cfg)?;
+
+        let props_path = project_root.join("gradle/wrapper/gradle-wrapper.properties");
+        assert!(props_path.exists());
+        assert!(project_root.join("gradlew").exists());
+        assert!(project_root.join("gradlew.bat").exists());
+
+        let props_content = std::fs::read_to_string(props_path)?;
+        assert!(props_content.contains("https\\://services.gradle.org/distributions/gradle-"));
+        assert!(props_content.contains("-bin.zip"));
+
+        Ok(())
+    }
+
 }
 
 
-        // All agents
+        // All age
